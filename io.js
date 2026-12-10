@@ -12,7 +12,7 @@ export async function readLogo(file, { autoBg = true, maxDim = LOGO_MAX } = {}) 
   if (file.size > MAX_BYTES) throw new Error("Die Datei ist größer als 300 MB.");
   const name = file.name.toLowerCase(), ext = name.split(".").pop();
   if (ext === "eps" || ext === "ps") throw new Error("EPS wird nicht unterstützt. Bitte das Logo als PDF, AI (PDF-kompatibel) oder SVG speichern.");
-  let c, hadAlpha = true;
+  let c;
   if (ext === "svg" || file.type === "image/svg+xml") c = await svgToCanvas(await file.text(), maxDim);
   else if (ext === "pdf" || ext === "ai") c = await pdfToCanvas(await file.arrayBuffer(), maxDim, ext);
   else {
@@ -20,12 +20,13 @@ export async function readLogo(file, { autoBg = true, maxDim = LOGO_MAX } = {}) 
     try { bmp = await createImageBitmap(file); } catch (e) { throw new Error("Dieses Dateiformat kann der Browser nicht lesen. Möglich sind SVG, PNG, JPG, WebP, PDF und AI."); }
     const s = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
     c = canvas(bmp.width * s, bmp.height * s); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-    hadAlpha = hasTransparency(c);
   }
   let removed = false;
-  if (!hadAlpha && autoBg) { removeFlatBackground(c); removed = true; }
+  // auch PNGs mit Alphakanal, deren Hintergrund trotzdem deckend ist, werden freigestellt
+  if (autoBg && opaqueBorder(c)) removed = removeFlatBackground(c);
+  const opaque = !removed && opaqueBorder(c);
   const t = trim(c);
-  return { canvas: t, removed, name: file.name };
+  return { canvas: t, removed, opaque, name: file.name };
 }
 
 export async function svgToCanvas(text, maxDim) {
@@ -56,38 +57,74 @@ async function pdfToCanvas(buf, maxDim, ext) {
   return c;
 }
 
-function hasTransparency(c) {
-  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
-  for (let i = 3; i < d.length; i += 4 * 7) if (d[i] < 250) return true;
-  return false;
+/* Hat das Bild einen sichtbaren, deckenden Hintergrund? (Rand überwiegend deckend) */
+function opaqueBorder(c) {
+  const W = c.width, H = c.height, d = c.getContext("2d").getImageData(0, 0, W, H).data;
+  let n = 0, o = 0; const t = p => { n++; if (d[p * 4 + 3] > 240) o++; };
+  for (let x = 0; x < W; x += 2) { t(x); t((H - 1) * W + x); } for (let y = 0; y < H; y += 2) { t(y * W); t(y * W + W - 1); }
+  return o / n > 0.6;
 }
 
-/* Gleichmäßigen Hintergrund vom Rand aus entfernen (für JPG-Logos ohne Transparenz) */
-export function removeFlatBackground(c, tol = 38) {
-  const ctx = c.getContext("2d"), W = c.width, H = c.height, im = ctx.getImageData(0, 0, W, H), d = im.data;
-  const bg = borderColor(d, W, H);
-  const seen = new Uint8Array(W * H), q = new Int32Array(W * H); let qh = 0, qt = 0;
-  const dist = p => Math.abs(d[p * 4] - bg[0]) + Math.abs(d[p * 4 + 1] - bg[1]) + Math.abs(d[p * 4 + 2] - bg[2]);
-  const push = p => { if (!seen[p] && dist(p) < tol) { seen[p] = 1; q[qt++] = p; } };
-  for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
-  for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
-  while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) push(p - 1); if (x < W - 1) push(p + 1); if (p >= W) push(p - W); if (p < W * (H - 1)) push(p + W); }
-  for (let p = 0; p < W * H; p++) {
+/* Hintergrund entfernen (wie „Farbbereich auswählen“ in Photoshop):
+   1. Hintergrundfarbe und Rauschen am Bildrand messen, Toleranz daraus ableiten
+   2. vom Rand aus zusammenhängenden Hintergrund füllen (auch bei leichtem Verlauf)
+   3. eingeschlossene Hintergrundinseln (Innenräume von A, O, R …) ebenfalls entfernen
+   4. Kanten weich ausblenden und Farbsaum des alten Hintergrunds herausrechnen */
+export function removeFlatBackground(c) {
+  const ctx = c.getContext("2d"), W = c.width, H = c.height, N = W * H, im = ctx.getImageData(0, 0, W, H), d = im.data;
+  // Randfarbe (Median je Kanal, nur deckende Pixel)
+  const rs = [], gs = [], bs = [];
+  const take = p => { if (d[p * 4 + 3] > 240) { rs.push(d[p * 4]); gs.push(d[p * 4 + 1]); bs.push(d[p * 4 + 2]); } };
+  for (let x = 0; x < W; x++) { take(x); take(W + x); take((H - 1) * W + x); take((H - 2) * W + x); }
+  for (let y = 0; y < H; y++) { take(y * W); take(y * W + 1); take(y * W + W - 1); take(y * W + W - 2); }
+  if (rs.length < 8) return false;
+  const med = a => { const s = Float64Array.from(a).sort(); return s[s.length >> 1]; };
+  const bg = [med(rs), med(gs), med(bs)];
+  const D = new Float32Array(N);
+  for (let p = 0; p < N; p++) { const r = d[p * 4] - bg[0], g = d[p * 4 + 1] - bg[1], b = d[p * 4 + 2] - bg[2]; D[p] = Math.sqrt(r * r + g * g + b * b); }
+  // Rauschen am Rand → Toleranz
+  const bd = []; for (let x = 0; x < W; x++) { bd.push(D[x], D[(H - 1) * W + x]); } for (let y = 0; y < H; y++) { bd.push(D[y * W], D[y * W + W - 1]); }
+  bd.sort((x, y) => x - y);
+  const q90 = bd[Math.floor(bd.length * 0.9)];
+  const tol = Math.max(24, Math.min(90, q90 * 1.8 + 12));
+  // Flutfüllung vom Rand; Nachbarschaftskriterium erlaubt sanfte Verläufe
+  const seen = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
+  const cd = (p, r) => Math.abs(d[p * 4] - d[r * 4]) + Math.abs(d[p * 4 + 1] - d[r * 4 + 1]) + Math.abs(d[p * 4 + 2] - d[r * 4 + 2]);
+  const push = (p, from) => {
+    if (seen[p]) return;
+    if (D[p] < tol || (from >= 0 && D[p] < tol * 1.7 && cd(p, from) < 9)) { seen[p] = 1; q[qt++] = p; }
+  };
+  for (let x = 0; x < W; x++) { push(x, -1); push((H - 1) * W + x, -1); }
+  for (let y = 0; y < H; y++) { push(y * W, -1); push(y * W + W - 1, -1); }
+  while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) push(p - 1, p); if (x < W - 1) push(p + 1, p); if (p >= W) push(p - W, p); if (p < N - W) push(p + W, p); }
+  // eingeschlossene Inseln in Hintergrundfarbe
+  const tIn = tol * 0.8, lab = new Int32Array(N); let cur = 0;
+  for (let s0 = 0; s0 < N; s0++) {
+    if (seen[s0] || lab[s0] || D[s0] >= tIn) continue;
+    cur++; qh = qt = 0; q[qt++] = s0; lab[s0] = cur;
+    while (qh < qt) { const p = q[qh++], x = p % W;
+      const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p >= W ? p - W : -1, p < N - W ? p + W : -1];
+      for (const r of nb) if (r >= 0 && !seen[r] && !lab[r] && D[r] < tIn) { lab[r] = cur; q[qt++] = r; } }
+    if (qt >= 12) for (let i = 0; i < qt; i++) seen[q[i]] = 1;
+  }
+  // Alpha: Hintergrund 0, Kanten weich, Farbsaum entfernen
+  const t0 = tol * 0.55, t1 = Math.max(tol * 2.4, t0 + 40);
+  for (let p = 0; p < N; p++) {
     if (seen[p]) { d[p * 4 + 3] = 0; continue; }
-    // weiche Kante: Nachbar des Hintergrunds je nach Farbabstand halbtransparent
-    const x = p % W;
-    if ((x > 0 && seen[p - 1]) || (x < W - 1 && seen[p + 1]) || (p >= W && seen[p - W]) || (p < W * (H - 1) && seen[p + W])) {
-      d[p * 4 + 3] = Math.min(255, Math.round(255 * Math.min(1, dist(p) / (tol * 2.2))));
+    const x = p % W, y = (p / W) | 0;
+    let near = false;
+    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      if (seen[yy * W + xx]) { near = true; break; }
     }
+    if (!near) continue;
+    const a = Math.max(0, Math.min(1, (D[p] - t0) / (t1 - t0)));
+    if (a < 0.04) { d[p * 4 + 3] = 0; continue; }
+    for (let k = 0; k < 3; k++) d[p * 4 + k] = Math.max(0, Math.min(255, Math.round(bg[k] + (d[p * 4 + k] - bg[k]) / a)));
+    d[p * 4 + 3] = Math.round(d[p * 4 + 3] * a);
   }
   ctx.putImageData(im, 0, 0);
-}
-
-function borderColor(d, W, H) {
-  const bins = new Map(); const add = p => { const k = (d[p * 4] >> 3) << 10 | (d[p * 4 + 1] >> 3) << 5 | (d[p * 4 + 2] >> 3); bins.set(k, (bins.get(k) || 0) + 1); };
-  for (let x = 0; x < W; x += 2) { add(x); add((H - 1) * W + x); } for (let y = 0; y < H; y += 2) { add(y * W); add(y * W + W - 1); }
-  let best = 0, bk = 0; for (const [k, n] of bins) if (n > best) { best = n; bk = k; }
-  return [((bk >> 10) & 31) * 8 + 4, ((bk >> 5) & 31) * 8 + 4, (bk & 31) * 8 + 4];
+  return true;
 }
 
 /* Auf den sichtbaren Inhalt zuschneiden */
