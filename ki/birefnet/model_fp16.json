@@ -1,0 +1,12 @@
+{
+ "modell": "BiRefNet_lite",
+ "quelle": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX",
+ "lizenz": "MIT",
+ "datei": "model_fp16.onnx",
+ "bytes": 114538221,
+ "teile": [
+  "model_fp16.part00",
+  "model_fp16.part01",
+  "model_fp16.part02"
+ ]
+}
