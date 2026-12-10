@@ -530,7 +530,11 @@ body{background:#0e1f37}
       </label>
       <div class="logo-prev" id="logo-prev" hidden><div class="th"><img id="logo-th" alt=""></div><div style="min-width:0"><div class="nm" id="logo-nm"></div><div class="sub" id="logo-sub"></div></div></div>
       <div class="fld full" style="margin-top:12px">
-        <label class="chk"><input type="checkbox" id="auto-bg" checked><span>Hintergrund automatisch entfernen <em>(bei Logos mit einfarbigem Hintergrund)</em></span></label>
+        <div class="lbl" style="margin-bottom:6px">Hintergrund des Logos</div>
+        <div class="seg" role="radiogroup" aria-label="Hintergrund des Logos">
+          <input type="radio" name="logo-bg" id="auto-bg-org" value="org"><label for="auto-bg-org"><b>Original</b><span>Datei bleibt, wie sie ist</span></label>
+          <input type="radio" name="logo-bg" id="auto-bg" value="cut" checked><label for="auto-bg"><b>Datei freistellen</b><span>Hintergrund entfernen</span></label>
+        </div>
       </div>
     </section>
 

@@ -209,7 +209,7 @@ function bindZoneControls() {
 }
 
 /* ---------- Logo ---------- */
-document.addEventListener("change", e => { if (e.target && e.target.id === "auto-bg" && lastLogoFile) takeLogo(lastLogoFile); });
+document.addEventListener("change", e => { if (e.target && e.target.name === "logo-bg" && lastLogoFile) takeLogo(lastLogoFile); });
 let lastLogoFile = null;
 async function takeLogo(file) {
   if (!file) return;
