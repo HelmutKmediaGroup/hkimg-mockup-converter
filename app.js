@@ -270,7 +270,9 @@ async function takeOwn(file) {
   busy(true, "Produkt wird erkannt");
   try {
     const url = URL.createObjectURL(file), img = await IO.loadImage(url);
-    const det = IO.detectProduct(img);
+    let det;
+    try { det = await IO.detectProductAI(img, t => { $("busy-t").textContent = t; }); } catch (e) { console.warn(e); det = null; }
+    if (!det || !det.ok) det = IO.detectProduct(img);
     const t = { id: "own-" + Date.now(), own: true, product: S.product, view: $("f-view").value, name: (PRODUCTS.find(p => p.id === S.product) || {}).name + " (eigenes Foto)", img: url, imgEl: img, maskCanvas: det.mask, mask: null, bbox: det.bbox };
     autoZones(t); ownFile = { file, t };
     if (!det.ok) note("warn", "Der Produktumriss war nicht eindeutig. Die Druckzonen bitte von Hand ziehen – Ecken und Fläche lassen sich frei bewegen.");

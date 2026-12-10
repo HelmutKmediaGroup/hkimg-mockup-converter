@@ -179,6 +179,29 @@ export function detectProduct(img) {
   return { mask: ok ? mask : null, bbox: ok ? [x0 / W, y0 / H, (x1 + 1) / W, (y1 + 1) / H] : [0.1, 0.1, 0.9, 0.9], ok };
 }
 
+/* KI-Freistellung (dasselbe Modell wie im Vektor-Converter), danach scharfe, geglättete Kante */
+export async function detectProductAI(img, prog) {
+  const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height;
+  const sc = Math.min(1, 2400 / Math.max(W0, H0)), c = canvas(W0 * sc, H0 * sc), g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const { aiMask } = await import("./ki.js");
+  const m = await aiMask({ w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data }, prog, 2000);
+  const W = m.w, H = m.h, id = new ImageData(W, H);
+  for (let i = 0; i < W * H; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = m.data[i]; id.data[i * 4 + 3] = 255; }
+  const raw = canvas(W, H); raw.getContext("2d").putImageData(id, 0, 0);
+  // weiche KI-Kante in eine saubere, leicht nach innen gezogene Kante umwandeln
+  const sm = canvas(W, H), x = sm.getContext("2d", { willReadFrequently: true });
+  x.filter = "blur(1.2px)"; x.drawImage(raw, 0, 0); x.filter = "none";
+  const d = x.getImageData(0, 0, W, H); let x0 = W, y0 = H, x1 = 0, y1 = 0, cnt = 0;
+  for (let p = 0; p < W * H; p++) { const v = d.data[p * 4] > 150 ? 255 : 0; d.data[p * 4] = d.data[p * 4 + 1] = d.data[p * 4 + 2] = v; d.data[p * 4 + 3] = 255;
+    if (v) { const px = p % W, py = (p / W) | 0; cnt++; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; } }
+  x.putImageData(d, 0, 0);
+  const ok = cnt > W * H * 0.03 && cnt < W * H * 0.97;
+  const mask = canvas(W0, H0), mc = mask.getContext("2d"); mc.imageSmoothingEnabled = true; mc.imageSmoothingQuality = "high";
+  mc.filter = `blur(${Math.max(0.6, 0.45 * W0 / W)}px)`; mc.drawImage(sm, 0, 0, W0, H0);
+  return { mask: ok ? mask : null, bbox: ok ? [x0 / W, y0 / H, (x1 + 1) / W, (y1 + 1) / H] : [0.1, 0.1, 0.9, 0.9], ok };
+}
+
 /* Mittlere Helligkeit einer Zone (Bezug für Licht und Schatten) */
 export function zoneStats(small, rect) {
   const W = small.width, H = small.height, ctx = small.getContext("2d", { willReadFrequently: true });
