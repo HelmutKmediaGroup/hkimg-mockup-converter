@@ -458,6 +458,21 @@ function bindDrop(el, input, fn) {
 function init() {
   fillSelects(); outputs();
   bindDrop($("drop"), $("f-logo"), takeLogo);
+  $("b-logo-dl").onclick = async () => {
+    if (!S.logo) return;
+    const mode = (document.querySelector('input[name="logo-bg"]:checked') || {}).value;
+    const base = S.logo.name.replace(/\.[^.]+$/, ""), extra = S.logo.removed === "white" ? "-ohne-weiss" : S.logo.removed ? "-freigestellt" : "";
+    IO.download(await IO.toBlob(S.logo.canvas, "image/png"), IO.safeName(base + extra) + ".png");
+    toast(mode === "org" ? "Logo heruntergeladen" : "Freigestelltes Logo heruntergeladen");
+  };
+  $("b-logo-del").onclick = () => {
+    if (!S.logo) return;
+    S.logo = null; lastLogoFile = null; $("f-logo").value = "";
+    $("logo-prev").hidden = true; $("logo-th").removeAttribute("src"); $("empty").hidden = false;
+    ["b-dl", "b-batch", "b-batch-top", "b-add", "b-vprompt"].forEach(id => $(id).disabled = true);
+    S.zones.forEach(z => z.c = null); for (const id in S.cache) if (S.cache[id]) S.cache[id].forEach(z => z.c = null);
+    draw(); toast("Logo entfernt");
+  };
   bindDrop($("drop-own"), $("f-own"), takeOwn);
   $("b-logo").onclick = () => $("f-logo").click();
   const st = $("stage");

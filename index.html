@@ -450,6 +450,7 @@ body{background:#0e1f37}
 .logo-prev{display:flex;gap:10px;align-items:center;margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
 .logo-prev .th{width:64px;height:48px;border-radius:10px;background:repeating-conic-gradient(rgba(255,255,255,.22) 0 25%,rgba(255,255,255,.08) 0 50%) 0 0/10px 10px;display:grid;place-items:center;overflow:hidden;flex:none}
 .logo-prev .th img{max-width:92%;max-height:88%}
+.logo-prev .acts{display:flex;gap:6px;flex:none}
 .logo-prev .nm{font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logo-prev .sub{font-size:11.5px;color:var(--faint)}
 .zl{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
@@ -530,7 +531,7 @@ body{background:#0e1f37}
         <small>SVG · PDF · AI (PDF-kompatibel) · PNG · JPG · WebP</small>
         <input type="file" id="f-logo" accept=".svg,.pdf,.ai,.png,.jpg,.jpeg,.webp,.avif,.gif,.eps,image/*,application/pdf" hidden>
       </label>
-      <div class="logo-prev" id="logo-prev" hidden><div class="th"><img id="logo-th" alt=""></div><div style="min-width:0"><div class="nm" id="logo-nm"></div><div class="sub" id="logo-sub"></div></div></div>
+      <div class="logo-prev" id="logo-prev" hidden><div class="th"><img id="logo-th" alt=""></div><div style="min-width:0;flex:1"><div class="nm" id="logo-nm"></div><div class="sub" id="logo-sub"></div></div><div class="acts"><button type="button" class="ib dl" id="b-logo-dl" title="Logo herunterladen (PNG, so wie es verwendet wird)" aria-label="Logo herunterladen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></button><button type="button" class="ib del" id="b-logo-del" title="Logo entfernen" aria-label="Logo entfernen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
       <div class="fld full" style="margin-top:12px">
         <div class="lbl" style="margin-bottom:6px">Hintergrund des Logos</div>
         <div class="seg three" role="radiogroup" aria-label="Hintergrund des Logos">
