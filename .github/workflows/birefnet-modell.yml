@@ -1,0 +1,42 @@
+# Holt das Freistell-Modell BiRefNet lite (MIT-Lizenz) einmalig von Hugging Face,
+# prüft die Prüfsumme und legt es in Teilen (< 100 MB je Datei) unter ki/birefnet/ ab.
+# Danach liefert GitHub Pages das Modell aus – die App lädt nichts von fremden Servern.
+name: BiRefNet-Modell bereitstellen
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/birefnet-modell.yml"]
+permissions:
+  contents: write
+jobs:
+  modell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Modell laden, prüfen und teilen
+        run: |
+          set -euo pipefail
+          REPO=onnx-community/BiRefNet_lite-ONNX
+          mkdir -p ki/birefnet
+          for F in model_fp16.onnx; do
+            curl -fsSL -o "/tmp/$F" "https://huggingface.co/$REPO/resolve/main/onnx/$F"
+            SOLL=$(curl -fsSL "https://huggingface.co/api/models/$REPO/tree/main/onnx" | python3 -c "import sys,json;print([f['lfs']['oid'] for f in json.load(sys.stdin) if f['path']=='onnx/$F'][0])")
+            IST=$(sha256sum "/tmp/$F" | cut -d' ' -f1)
+            echo "Soll $SOLL"; echo "Ist  $IST"; test "$SOLL" = "$IST"
+            rm -f ki/birefnet/${F%.onnx}.part*
+            split -b 40m -d -a 2 "/tmp/$F" "ki/birefnet/${F%.onnx}.part"
+            python3 - "$F" <<'PY'
+          import sys,os,json,glob
+          f=sys.argv[1]; b=f[:-5]; parts=sorted(os.path.basename(p) for p in glob.glob(f"ki/birefnet/{b}.part*"))
+          json.dump({"modell":"BiRefNet_lite","quelle":"https://huggingface.co/onnx-community/BiRefNet_lite-ONNX","lizenz":"MIT",
+                     "datei":f,"bytes":os.path.getsize("/tmp/"+f),"teile":parts},open(f"ki/birefnet/{b}.json","w"),indent=1)
+          PY
+          done
+          curl -fsSL -o ki/birefnet/LICENSE-Hinweis.txt "https://huggingface.co/ZhengPeng7/BiRefNet_lite/raw/main/README.md" || true
+          ls -la ki/birefnet
+      - name: Einchecken
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add ki/birefnet
+          git diff --cached --quiet || (git commit -m "BiRefNet-Modell bereitgestellt (Hugging Face, MIT)" && git push)
