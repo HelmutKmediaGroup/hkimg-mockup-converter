@@ -1,5 +1,5 @@
-/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10a */
-const CACHE = "hkimg-mockup-20261210a";
+/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10b */
+const CACHE = "hkimg-mockup-20261210b";
 const V = ["tshirt-schwarz-vorne", "tshirt-weiss-vorne", "tshirt-schwarz-hinten", "hoodie-schwarz-vorne", "hoodie-weiss-vorne", "hoodie-schwarz-hinten"];
 const FILES = ["index.html", "app.js", "engine.js", "io.js", "templates.js", "fonts.css", "manifest.webmanifest",
   "vendor/jszip.min.js", "vendor/jspdf.umd.min.js", "vendor/ag-psd.mjs", "vendor/pdf.min.mjs", "vendor/pdf.worker.min.mjs",

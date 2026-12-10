@@ -102,29 +102,80 @@ export function trim(c) {
   return o;
 }
 
-/* ---------- Eigenes Produktfoto: Hintergrund und Umriss erkennen ---------- */
+/* ---------- Eigenes Produktfoto: Hintergrund und Umriss erkennen ----------
+   1. Hintergrund als glatte Fläche schätzen (Polynom aus dem Bildrand)
+   2. Hintergrund = nah an dieser Fläche UND ohne Stoffstruktur, vom Rand aus verbunden
+   3. größtes Teil behalten, Löcher füllen, Randsaum entfernen, Kante glätten */
+function boxBlur(src, W, H, r) {
+  const I = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += src[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+    for (let x = 0; x < W; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
+      out[y * W + x] = (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0)); } }
+  return out;
+}
+function solve(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[p][i])) p = k; [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]];
+  for (let k = i + 1; k < n; k++) { const f = A[k][i] / (A[i][i] || 1e-12); for (let j = i; j < n; j++) A[k][j] -= f * A[i][j]; b[k] -= f * b[i]; } }
+  const x = new Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / (A[i][i] || 1e-12); } return x; }
+const pct = (arr, p) => { const a = Float32Array.from(arr).sort(); return a[Math.min(a.length - 1, Math.floor(a.length * p))] || 0; };
+
 export function detectProduct(img) {
-  const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height, s = Math.min(1, 900 / Math.max(W0, H0));
-  const c = canvas(W0 * s, H0 * s), ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0, c.width, c.height);
-  const W = c.width, H = c.height, im = ctx.getImageData(0, 0, W, H), d = im.data;
-  const bg = borderColor(d, W, H);
-  // Toleranz an die Streuung des Randes anpassen
-  let spread = 0, n = 0; for (let x = 0; x < W; x += 3) { const p = x * 4; spread += Math.abs(d[p] - bg[0]) + Math.abs(d[p + 1] - bg[1]) + Math.abs(d[p + 2] - bg[2]); n++; }
-  const tol = Math.max(14, Math.min(60, spread / n * 2.2 + 10));
-  const seen = new Uint8Array(W * H), q = new Int32Array(W * H); let qh = 0, qt = 0;
-  // Verlaufshintergrund: Vergleich mit dem Nachbarpunkt statt mit einer festen Farbe
-  const diff = (a, b) => Math.abs(d[a * 4] - d[b * 4]) + Math.abs(d[a * 4 + 1] - d[b * 4 + 1]) + Math.abs(d[a * 4 + 2] - d[b * 4 + 2]);
-  const toBg = p => Math.abs(d[p * 4] - bg[0]) + Math.abs(d[p * 4 + 1] - bg[1]) + Math.abs(d[p * 4 + 2] - bg[2]);
-  const push = (p, from) => { if (seen[p]) return; if (toBg(p) < tol * 2.2 && (from < 0 || diff(p, from) < tol * 0.35)) { seen[p] = 1; q[qt++] = p; } };
-  for (let x = 0; x < W; x++) { push(x, -1); push((H - 1) * W + x, -1); } for (let y = 0; y < H; y++) { push(y * W, -1); push(y * W + W - 1, -1); }
-  while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) push(p - 1, p); if (x < W - 1) push(p + 1, p); if (p >= W) push(p - W, p); if (p < W * (H - 1)) push(p + W, p); }
-  let x0 = W, y0 = H, x1 = 0, y1 = 0, cnt = 0;
-  const m = new ImageData(W, H);
-  for (let p = 0; p < W * H; p++) { const v = seen[p] ? 0 : 255; m.data[p * 4] = m.data[p * 4 + 1] = m.data[p * 4 + 2] = v; m.data[p * 4 + 3] = 255;
+  const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height, s = Math.min(1, 1600 / Math.max(W0, H0));
+  const c = canvas(W0 * s, H0 * s), ctx = c.getContext("2d", { willReadFrequently: true }); ctx.drawImage(img, 0, 0, c.width, c.height);
+  const W = c.width, H = c.height, N = W * H, d = ctx.getImageData(0, 0, W, H).data;
+  const g = new Float32Array(N); for (let p = 0; p < N; p++) g[p] = .299 * d[p * 4] + .587 * d[p * 4 + 1] + .114 * d[p * 4 + 2];
+  const b = Math.max(4, Math.round(0.02 * Math.min(W, H)));
+  const isB = (x, y) => x < b || y < b || x >= W - b || y >= H - b;
+  const feat = (x, y) => { x /= W; y /= H; return [1, x, y, x * x, y * y, x * y]; };
+  const A = Array.from({ length: 6 }, () => new Array(6).fill(0)), rhs = new Array(6).fill(0);
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { if (!isB(x, y)) continue; const f = feat(x, y), v = g[y * W + x];
+    for (let i = 0; i < 6; i++) { rhs[i] += f[i] * v; for (let j = 0; j < 6; j++) A[i][j] += f[i] * f[j]; } }
+  const co = solve(A, rhs);
+  const g3 = boxBlur(g, W, H, 1), mu = boxBlur(g, W, H, 2), g2 = new Float32Array(N); for (let p = 0; p < N; p++) g2[p] = g[p] * g[p];
+  const mu2 = boxBlur(g2, W, H, 2), sd0 = new Float32Array(N); for (let p = 0; p < N; p++) sd0[p] = Math.sqrt(Math.max(0, mu2[p] - mu[p] * mu[p]));
+  const sd = boxBlur(sd0, W, H, 2), r = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const f = feat(x, y); let m = 0; for (let i = 0; i < 6; i++) m += co[i] * f[i]; r[y * W + x] = Math.abs(g3[y * W + x] - m); }
+  const rb = [], sb = []; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (isB(x, y)) { rb.push(r[y * W + x]); sb.push(sd[y * W + x]); }
+  const tol = Math.max(3, pct(rb, .98) * 1.6), sdt = pct(sb, .98) * 1.25 + .05;
+  // Hintergrund vom Rand aus fluten
+  const bg = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
+  const cand = p => r[p] < tol && sd[p] < sdt;
+  const push = p => { if (!bg[p] && cand(p)) { bg[p] = 1; q[qt++] = p; } };
+  for (let x = 0; x < W; x++) for (let y = 0; y < b; y++) { push(y * W + x); push((H - 1 - y) * W + x); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < b; x++) { push(y * W + x); push(y * W + W - 1 - x); }
+  while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) push(p - 1); if (x < W - 1) push(p + 1); if (p >= W) push(p - W); if (p < N - W) push(p + W); }
+  // größtes Vordergrundteil
+  const lab = new Int32Array(N); let best = 0, bestN = 0, L = 0;
+  for (let p0 = 0; p0 < N; p0++) { if (bg[p0] || lab[p0]) continue; L++; let n = 0; qh = qt = 0; q[qt++] = p0; lab[p0] = L;
+    while (qh < qt) { const p = q[qh++], x = p % W; n++; const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p >= W ? p - W : -1, p < N - W ? p + W : -1];
+      for (const k of nb) if (k >= 0 && !bg[k] && !lab[k]) { lab[k] = L; q[qt++] = k; } }
+    if (n > bestN) { bestN = n; best = L; } }
+  // Löcher füllen: alles, was vom Rand aus nicht erreichbar ist, gehört zum Produkt
+  const out = new Uint8Array(N); qh = qt = 0;
+  const pushO = p => { if (!out[p] && lab[p] !== best) { out[p] = 1; q[qt++] = p; } };
+  for (let x = 0; x < W; x++) { pushO(x); pushO(N - W + x); } for (let y = 0; y < H; y++) { pushO(y * W); pushO(y * W + W - 1); }
+  while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) pushO(p - 1); if (x < W - 1) pushO(p + 1); if (p >= W) pushO(p - W); if (p < N - W) pushO(p + W); }
+  // Randsaum: bis 4 Pixel vom Hintergrund und farblich nah am Hintergrund -> weg
+  const dist = new Uint8Array(N).fill(255); qh = qt = 0;
+  for (let p = 0; p < N; p++) if (out[p]) { dist[p] = 0; q[qt++] = p; }
+  while (qh < qt) { const p = q[qh++], x = p % W, dd = dist[p] + 1; if (dd > 4) continue;
+    for (const k of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p >= W ? p - W : -1, p < N - W ? p + W : -1]) if (k >= 0 && dist[k] > dd) { dist[k] = dd; q[qt++] = k; } }
+  const m = new ImageData(W, H); let x0 = W, y0 = H, x1 = 0, y1 = 0, cnt = 0;
+  for (let p = 0; p < N; p++) { let v = out[p] ? 0 : 255; if (v && dist[p] <= 4 && r[p] < tol * 1.6) v = 0;
+    m.data[p * 4] = m.data[p * 4 + 1] = m.data[p * 4 + 2] = v; m.data[p * 4 + 3] = 255;
     if (v) { const x = p % W, y = (p / W) | 0; cnt++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-  const ok = cnt > W * H * 0.05 && cnt < W * H * 0.97;
+  const ok = cnt > N * 0.05 && cnt < N * 0.97;
+  // Kante glätten: weichzeichnen und neu schwellen, dann weich hochskalieren
   const small = canvas(W, H); small.getContext("2d").putImageData(m, 0, 0);
-  const mask = canvas(W0, H0), mc = mask.getContext("2d"); mc.filter = `blur(${Math.max(1, 1.2 / s)}px)`; mc.drawImage(small, 0, 0, W0, H0);
+  const sm2 = canvas(W, H), c2 = sm2.getContext("2d", { willReadFrequently: true });
+  c2.filter = "blur(2px)"; c2.drawImage(small, 0, 0); c2.filter = "none";
+  const sdd = c2.getImageData(0, 0, W, H);
+  for (let i = 0; i < sdd.data.length; i += 4) { const v = sdd.data[i] > 140 ? 255 : 0; sdd.data[i] = sdd.data[i + 1] = sdd.data[i + 2] = v; sdd.data[i + 3] = 255; }
+  c2.putImageData(sdd, 0, 0);
+  const mask = canvas(W0, H0), mc = mask.getContext("2d");
+  mc.imageSmoothingEnabled = true; mc.imageSmoothingQuality = "high";
+  mc.filter = `blur(${Math.max(0.6, 0.6 / s)}px)`; mc.drawImage(sm2, 0, 0, W0, H0);
   return { mask: ok ? mask : null, bbox: ok ? [x0 / W, y0 / H, (x1 + 1) / W, (y1 + 1) / H] : [0.1, 0.1, 0.9, 0.9], ok };
 }
 
