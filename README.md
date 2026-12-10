@@ -7,7 +7,8 @@ Eigene Logos fotorealistisch auf Produkte setzen – mit Perspektive, Stofffalte
 - **Produkte:** T-Shirt und Hoodie (Vorder- und Rückseite, schwarz und weiß) als HKIMG-Vorlagen oder eigenes Produktfoto
 - **Logo-Eingabe:** SVG, PDF, AI (PDF-kompatibel), PNG, JPG, WebP; bis 300 MB pro Datei. JPG/PNG ohne Transparenz werden automatisch freigestellt. EPS wird bewusst abgelehnt (Ghostscript steht unter AGPL).
 - **Druckzonen:** automatisch gesetzt, mehrere gleichzeitig (z. B. Brust Mitte + Brust links), Ecken ziehen für Perspektive, Fläche ziehen zum Verschieben, Größe, Drehung, Wölbung
-- **Freistellung:** Vorlagen mit KI-Masken (U²-Net, wie im Vektor-Converter) und geglätteter Kante; eigene Fotos werden mit demselben Modell direkt im Gerät freigestellt
+- **Freistellung:** Vorlagen mit nachbearbeiteten KI-Masken (Lücken zwischen Ärmel und Körper offen). Eigene Fotos werden direkt im Gerät freigestellt: auf Rechnern mit WebGPU mit der Präzisions-KI **BiRefNet lite** (1024 px, erkennt schmale Lücken), sonst automatisch mit der schnellen KI U²-Net. Kein Bild verlässt das Gerät.
+- **Modell-Bereitstellung:** Die GitHub-Aktion „BiRefNet-Modell bereitstellen“ holt das Modell einmalig von Hugging Face, prüft die SHA-256-Prüfsumme und legt es in Teilen unter `ki/birefnet/` ab (manuell erneut startbar unter Actions).
 - **Realismus:** Licht und Schatten aus dem Foto, Stoffverzug durch Falten, Stoffstruktur, Kordeln liegen über dem Druck
 - **Veredelungen:** Digitaldruck, Siebdruck, DTF, Sublimation, Stick, Prägung, Blindprägung, Heißfolie Gold/Silber, Spot-UV, Lasergravur – mit Hinweis bei unpassenden Kombinationen
 - **Ausgabe:** PNG, JPG, WebP, PDF, PSD mit Ebenen; bis 6000 px; Hintergrund behalten oder transparent
@@ -55,7 +56,8 @@ Keine Copyleft-Bausteine.
 | ag-psd 34.2 | MIT |
 | PDF.js 4.10 | Apache 2.0 |
 | U²-Net (KI-Freistellung, wie im Vektor-Converter) | Apache 2.0 |
-| ONNX Runtime Web | MIT |
+| BiRefNet lite (Präzisions-Freistellung, onnx-community/BiRefNet_lite-ONNX) | MIT |
+| ONNX Runtime Web (WASM und WebGPU) | MIT |
 | Schriften Montserrat, Inter, IBM Plex Mono | SIL Open Font License 1.1 |
 
 ## Hosting

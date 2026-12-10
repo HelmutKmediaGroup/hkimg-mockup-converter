@@ -1,31 +1,72 @@
-/* HKIMG MockUp-Converter – KI-Freistellung direkt im Gerät (identisch mit dem Vektor-Converter).
-   Modell: U²-Net (Apache-2.0), Laufzeit: ONNX Runtime Web (MIT). Kein externer Dienst.
-   Das Modell liegt im eigenen App-Ordner (ki/u2net.onnx) und wird nach dem ersten Laden offline gespeichert. */
+/* HKIMG MockUp-Converter – KI-Freistellung direkt im Gerät. Kein externer Dienst, keine Bilder verlassen das Gerät.
+   1) Präzise: BiRefNet lite (MIT) über WebGPU – für Rechner mit Grafikkarte (Chrome, Edge, Safari ab 26).
+   2) Schnell/Notlösung: U²-Net (Apache-2.0) über WebAssembly – identisch mit dem Vektor-Converter.
+   Laufzeit: ONNX Runtime Web (MIT). Modelle liegen im eigenen App-Ordner (ki/) und werden nach dem ersten Laden offline gespeichert. */
 
-const SIZE = 320;          // Eingabegröße des Modells
+const SIZE = 320;          // Eingabegröße U²-Net
+const HQ = 1024;           // Eingabegröße BiRefNet
 const REFINE = 1600;       // Kantenverfeinerung bis zu dieser Kantenlänge
-let sessP = null, ortMod = null;
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+let sessP = null, ortMod = null, hqP = null, ortGpu = null, hqOk = null;
+
+async function fetchBytes(url, prog, label, total, done = 0, all = total, buf = null) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`KI-Modell fehlt (${url.pathname.split("/").slice(-2).join("/")}).`);
+  const reader = res.body.getReader(), parts = []; let got = 0;
+  for (;;) {
+    const { done: d, value } = await reader.read(); if (d) break;
+    parts.push(value); got += value.length;
+    prog && prog(`${label} ${Math.min(100, Math.round((done + got) / all * 100))} %`, 0.03 + 0.05 * (done + got) / all);
+  }
+  const out = buf || new Uint8Array(got); let o = buf ? done : 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return { out, got };
+}
 
 async function session(prog) {
   if (sessP) return sessP;
   sessP = (async () => {
     ortMod = await import("./vendor/ort/ort.wasm.min.mjs");
-    const ort = ortMod;
-    ort.env.wasm.wasmPaths = new URL("./vendor/ort/", import.meta.url).href;
-    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    const res = await fetch(new URL("./ki/u2net.onnx", import.meta.url));
-    if (!res.ok) throw new Error("KI-Modell fehlt (ki/u2net.onnx). Bitte den Ordner „ki“ mit hochladen.");
-    const total = +res.headers.get("content-length") || 88e6;
-    const reader = res.body.getReader(), parts = []; let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read(); if (done) break;
-      parts.push(value); got += value.length; prog && prog("KI-Modell wird geladen " + Math.min(100, Math.round(got / total * 100)) + " %", 0.03 + 0.05 * got / total);
-    }
-    const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-    return ort.InferenceSession.create(buf, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+    ortMod.env.wasm.wasmPaths = new URL("./vendor/ort/", import.meta.url).href;
+    ortMod.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+    const { out } = await fetchBytes(new URL("./ki/u2net.onnx", import.meta.url), prog, "KI-Modell wird geladen", 88e6);
+    return ortMod.InferenceSession.create(out, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
   })();
   sessP.catch(() => { sessP = null; });
   return sessP;
+}
+
+/* Kann dieses Gerät die präzise Freistellung? (WebGPU mit Halbgenauigkeit) */
+export async function hqSupported() {
+  if (self.__hkimgForceHQ) return true;   // nur für Tests
+  if (hqOk !== null) return hqOk;
+  try {
+    if (!navigator.gpu) return (hqOk = false);
+    const a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    hqOk = !!a && a.features.has("shader-f16");
+  } catch { hqOk = false; }
+  return hqOk;
+}
+
+async function hqSession(prog) {
+  if (hqP) return hqP;
+  hqP = (async () => {
+    ortGpu = await import("./vendor/ort-gpu/ort.webgpu.min.mjs");
+    ortGpu.env.wasm.wasmPaths = new URL("./vendor/ort-gpu/", import.meta.url).href;
+    ortGpu.env.wasm.numThreads = 1; ortGpu.env.logLevel = "error";
+    const base = new URL("./ki/birefnet/", import.meta.url);
+    const meta = await (await fetch(new URL("model_fp16.json", base))).json();
+    const buf = new Uint8Array(meta.bytes); let done = 0;
+    for (const p of meta.teile) {
+      const { got } = await fetchBytes(new URL(p, base), prog, "Präzisions-KI wird geladen (einmalig)", 0, done, meta.bytes, buf);
+      done += got;
+    }
+    if (done !== meta.bytes) throw new Error("KI-Modell unvollständig geladen.");
+    prog && prog("Präzisions-KI wird gestartet", 0.08);
+    return ortGpu.InferenceSession.create(buf, { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
+  })();
+  hqP.catch(() => { hqP = null; });
+  return hqP;
 }
 
 function toCanvas(img) {
@@ -54,30 +95,23 @@ function boxMean(a, W, H, r) {
   return out;
 }
 
-// Ergebnis: {w, h, data: Uint8Array} Alphamaske (0 = Hintergrund, 255 = Motiv), max. 1600 px Kantenlänge
-export async function aiMask(img, prog, refine = REFINE) {
-  const sess = await session(prog);
-  prog && prog("KI erkennt das Motiv", 0.09);
-  const src = toCanvas(img);
-  // Modell-Eingabe: 320×320, normiert wie beim Training
-  const px = scaled(src, SIZE, SIZE), n = SIZE * SIZE, x = new Float32Array(3 * n);
-  let mx = 1; for (let i = 0; i < n; i++) mx = Math.max(mx, px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
-  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
-  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = (px[i * 4 + c] / mx - mean[c]) / std[c];
-  const out = await sess.run({ [sess.inputNames[0]]: new ortMod.Tensor("float32", x, [1, 3, SIZE, SIZE]) });
-  const y = out[sess.outputNames[0]].data;
-  let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { if (y[i] < lo) lo = y[i]; if (y[i] > hi) hi = y[i]; }
-  const m8 = new Uint8ClampedArray(n * 4);
-  for (let i = 0; i < n; i++) { const v = (y[i] - lo) / (hi - lo || 1) * 255; m8[i * 4] = m8[i * 4 + 1] = m8[i * 4 + 2] = v; m8[i * 4 + 3] = 255; }
+function inputTensor(src, S, ort, maxNorm) {
+  const px = scaled(src, S, S), n = S * S, x = new Float32Array(3 * n);
+  let mx = 255; if (maxNorm) { mx = 1; for (let i = 0; i < n; i++) mx = Math.max(mx, px[i * 4], px[i * 4 + 1], px[i * 4 + 2]); }
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = (px[i * 4 + c] / mx - MEAN[c]) / STD[c];
+  return new ort.Tensor("float32", x, [1, 3, S, S]);
+}
 
-  // Maske auf Verfeinerungsgröße bringen und Kanten am Originalbild ausrichten (Guided Filter)
-  prog && prog("KI-Kanten werden verfeinert", 0.11);
+// Rohmaske (S×S, 0..1) auf Verfeinerungsgröße bringen und Kanten am Originalbild ausrichten (Guided Filter)
+function refineMask(src, img, mask01, S, refine, eps) {
+  const n = S * S, m8 = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) { const v = mask01[i] * 255; m8[i * 4] = m8[i * 4 + 1] = m8[i * 4 + 2] = v; m8[i * 4 + 3] = 255; }
   const s = Math.min(1, refine / Math.max(img.w, img.h)), W = Math.max(1, Math.round(img.w * s)), H = Math.max(1, Math.round(img.h * s));
-  const mc = new OffscreenCanvas(SIZE, SIZE); mc.getContext("2d").putImageData(new ImageData(m8, SIZE, SIZE), 0, 0);
+  const mc = new OffscreenCanvas(S, S); mc.getContext("2d").putImageData(new ImageData(m8, S, S), 0, 0);
   const pm = scaled(mc, W, H), gi = scaled(src, W, H), N = W * H;
   const I = new Float32Array(N), p = new Float32Array(N);
   for (let i = 0; i < N; i++) { I[i] = (0.299 * gi[i * 4] + 0.587 * gi[i * 4 + 1] + 0.114 * gi[i * 4 + 2]) / 255; p[i] = pm[i * 4] / 255; }
-  const r = Math.max(2, Math.round(Math.max(W, H) / SIZE * 1.5)), eps = 2e-3;
+  const r = Math.max(2, Math.round(Math.max(W, H) / S * 1.5));
   const II = new Float32Array(N), Ip = new Float32Array(N);
   for (let i = 0; i < N; i++) { II[i] = I[i] * I[i]; Ip[i] = I[i] * p[i]; }
   const mI = boxMean(I, W, H, r), mp = boxMean(p, W, H, r), mII = boxMean(II, W, H, r), mIp = boxMean(Ip, W, H, r);
@@ -92,4 +126,30 @@ export async function aiMask(img, prog, refine = REFINE) {
     data[i] = Math.max(0, Math.min(255, Math.round(q * 255)));
   }
   return { w: W, h: H, data };
+}
+
+// Schnell: U²-Net. Ergebnis: {w, h, data: Uint8Array} Alphamaske (0 = Hintergrund, 255 = Motiv)
+export async function aiMask(img, prog, refine = REFINE) {
+  const sess = await session(prog);
+  prog && prog("KI erkennt das Motiv", 0.09);
+  const src = toCanvas(img);
+  const out = await sess.run({ [sess.inputNames[0]]: inputTensor(src, SIZE, ortMod, true) });
+  const y = out[sess.outputNames[0]].data, n = SIZE * SIZE, m = new Float32Array(n);
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { if (y[i] < lo) lo = y[i]; if (y[i] > hi) hi = y[i]; }
+  for (let i = 0; i < n; i++) m[i] = (y[i] - lo) / (hi - lo || 1);
+  prog && prog("KI-Kanten werden verfeinert", 0.11);
+  return refineMask(src, img, m, SIZE, refine, 2e-3);
+}
+
+// Präzise: BiRefNet lite über WebGPU (1024 px Eingabe, erkennt auch schmale Lücken zwischen Ärmel und Körper)
+export async function aiMaskHQ(img, prog, refine = REFINE) {
+  const sess = await hqSession(prog);
+  prog && prog("Präzisions-KI stellt frei", 0.09);
+  const src = toCanvas(img);
+  const out = await sess.run({ [sess.inputNames[0]]: inputTensor(src, HQ, ortGpu, false) });
+  const t = out[sess.outputNames[0]], y = await (t.getData ? t.getData() : t.data), n = HQ * HQ, m = new Float32Array(n);
+  for (let i = 0; i < n; i++) m[i] = 1 / (1 + Math.exp(-y[i]));
+  t.dispose && t.dispose();
+  prog && prog("KI-Kanten werden verfeinert", 0.11);
+  return refineMask(src, img, m, HQ, refine, 1e-3);
 }

@@ -1,5 +1,5 @@
-/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10e */
-const CACHE = "hkimg-mockup-20261210e";
+/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10f */
+const CACHE = "hkimg-mockup-20261210f";
 const V = ["tshirt-schwarz-vorne", "tshirt-weiss-vorne", "tshirt-schwarz-hinten", "hoodie-schwarz-vorne", "hoodie-weiss-vorne", "hoodie-schwarz-hinten"];
 const KI_CACHE = "hkimg-mockup-ki";
 const FILES = ["index.html", "app.js", "engine.js", "io.js", "templates.js", "ki.js", "fonts.css", "manifest.webmanifest",
@@ -16,7 +16,7 @@ self.addEventListener("fetch", e => {
   const r = e.request, url = new URL(r.url);
   if (r.method !== "GET" || url.origin !== location.origin) return;
   // KI-Modell und KI-Laufzeit: beim ersten Einsatz laden, danach offline
-  if (url.pathname.includes("/ki/") || url.pathname.includes("/vendor/ort/")) {
+  if (url.pathname.includes("/ki/") || url.pathname.includes("/vendor/ort")) {
     e.respondWith(caches.open(KI_CACHE).then(async c => { const hit = await c.match(r); if (hit) return hit; const res = await fetch(r); if (res.ok) c.put(r, res.clone()); return res; }));
     return;
   }

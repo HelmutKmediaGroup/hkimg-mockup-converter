@@ -278,7 +278,7 @@ async function takeOwn(file) {
     if (!det.ok) note("warn", "Der Produktumriss war nicht eindeutig. Die Druckzonen bitte von Hand ziehen – Ecken und Fläche lassen sich frei bewegen.");
     $("b-save-tpl").disabled = false;
     busy(false); await loadTemplate(t);
-    toast(det.ok ? "Produkt erkannt – Druckzonen gesetzt" : "Zonen bitte prüfen");
+    toast(det.ok ? `Produkt erkannt (${det.model === "präzise" ? "Präzisions-KI" : det.model === "schnell" ? "schnelle KI" : "Bildanalyse"}) – Druckzonen gesetzt` : "Zonen bitte prüfen");
   } catch (e) { note("bad", e.message); busy(false); }
 }
 async function saveOwn() {
