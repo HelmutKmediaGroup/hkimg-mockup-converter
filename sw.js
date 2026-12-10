@@ -1,5 +1,5 @@
-/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10i */
-const CACHE = "hkimg-mockup-20261210i";
+/* HKIMG MockUp-Converter – Offline-Cache. Version 2026-12-10j */
+const CACHE = "hkimg-mockup-20261210j";
 const V = ["tshirt-schwarz-vorne", "tshirt-weiss-vorne", "tshirt-schwarz-hinten", "hoodie-schwarz-vorne", "hoodie-weiss-vorne", "hoodie-schwarz-hinten"];
 const KI_CACHE = "hkimg-mockup-ki";
 const FILES = ["index.html", "app.js", "engine.js", "io.js", "templates.js", "ki.js", "fonts.css", "manifest.webmanifest",
@@ -22,6 +22,11 @@ self.addEventListener("fetch", e => {
   }
   if (url.pathname.endsWith("/manifest.webmanifest")) {
     e.respondWith(fetch(r).then(res => { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)); return res; }).catch(() => caches.match(r)));
+    return;
+  }
+  // Eigener Programmcode (HTML, JS, CSS): immer zuerst aus dem Netz, damit Seite und Code nie aus verschiedenen Versionen stammen
+  if (!url.pathname.includes("/vendor/") && /\.(m?js|css)$/.test(url.pathname)) {
+    e.respondWith(fetch(r, { cache: "no-cache" }).then(res => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)); } return res; }).catch(() => caches.match(r, { ignoreSearch: true })));
     return;
   }
   if (r.mode === "navigate") {
