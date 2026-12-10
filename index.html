@@ -112,6 +112,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 
 .seg{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:4px}
 .seg.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.three label{padding:8px 8px;justify-content:flex-start}
+.seg.three label b{font-size:12.5px;line-height:1.25}
 .seg input{position:absolute;opacity:0;pointer-events:none}
 .seg label{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:7px;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s;min-width:0}
 .seg label b{font-size:13px;font-weight:600;color:var(--fg)}
@@ -531,9 +533,10 @@ body{background:#0e1f37}
       <div class="logo-prev" id="logo-prev" hidden><div class="th"><img id="logo-th" alt=""></div><div style="min-width:0"><div class="nm" id="logo-nm"></div><div class="sub" id="logo-sub"></div></div></div>
       <div class="fld full" style="margin-top:12px">
         <div class="lbl" style="margin-bottom:6px">Hintergrund des Logos</div>
-        <div class="seg" role="radiogroup" aria-label="Hintergrund des Logos">
-          <input type="radio" name="logo-bg" id="auto-bg-org" value="org"><label for="auto-bg-org"><b>Original</b><span>Datei bleibt, wie sie ist</span></label>
-          <input type="radio" name="logo-bg" id="auto-bg" value="cut" checked><label for="auto-bg"><b>Datei freistellen</b><span>Hintergrund entfernen</span></label>
+        <div class="seg three" role="radiogroup" aria-label="Hintergrund des Logos">
+          <input type="radio" name="logo-bg" id="bg-org" value="org"><label for="bg-org"><b>Original</b><span>unverändert</span></label>
+          <input type="radio" name="logo-bg" id="bg-outer" value="outer" checked><label for="bg-outer"><b>Außen freistellen</b><span>rund ums Logo</span></label>
+          <input type="radio" name="logo-bg" id="bg-white" value="white"><label for="bg-white"><b>Weiß entfernen</b><span>auch im Logo</span></label>
         </div>
       </div>
     </section>

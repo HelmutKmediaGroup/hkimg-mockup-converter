@@ -216,12 +216,12 @@ async function takeLogo(file) {
   lastLogoFile = file;
   busy(true, "Logo wird gelesen");
   try {
-    const r = await IO.readLogo(file, { autoBg: $("auto-bg").checked, maxDim: Math.min(3072, E ? E.maxTex : 3072) });
+    const r = await IO.readLogo(file, { bgMode: (document.querySelector('input[name="logo-bg"]:checked') || {}).value || "outer", maxDim: Math.min(3072, E ? E.maxTex : 3072) });
     S.logo = r;
     E.setLogo(0, r.canvas); E.setLogo(1, r.canvas); E.setLogo(2, r.canvas); E.setLogo(3, r.canvas);
     $("logo-th").src = r.canvas.toDataURL("image/png");
     $("logo-nm").textContent = r.name;
-    $("logo-sub").textContent = `${r.canvas.width} × ${r.canvas.height} px · ${r.removed ? "Hintergrund entfernt" : r.opaque ? "mit Hintergrund" : "transparent"}`;
+    $("logo-sub").textContent = `${r.canvas.width} × ${r.canvas.height} px · ${r.removed === "white" ? "Weiß entfernt und freigestellt" : r.removed ? "außen freigestellt" : r.opaque ? "mit Hintergrund" : "transparent"}`;
     $("logo-prev").hidden = false; $("empty").hidden = true;
     for (const id in S.cache) if (S.cache[id]) S.cache[id].forEach(z => z.c = null);
     S.zones.forEach(z => z.c = null);

@@ -8,7 +8,7 @@ export const loadImage = src => new Promise((res, rej) => { const i = new Image(
 export function canvas(w, h) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
 
 /* ---------- Logo laden ---------- */
-export async function readLogo(file, { autoBg = true, maxDim = LOGO_MAX } = {}) {
+export async function readLogo(file, { bgMode = "outer", maxDim = LOGO_MAX } = {}) {
   if (file.size > MAX_BYTES) throw new Error("Die Datei ist größer als 300 MB.");
   const name = file.name.toLowerCase(), ext = name.split(".").pop();
   if (ext === "eps" || ext === "ps") throw new Error("EPS wird nicht unterstützt. Bitte das Logo als PDF, AI (PDF-kompatibel) oder SVG speichern.");
@@ -22,8 +22,10 @@ export async function readLogo(file, { autoBg = true, maxDim = LOGO_MAX } = {}) 
     c = canvas(bmp.width * s, bmp.height * s); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   }
   let removed = false;
-  // auch PNGs mit Alphakanal, deren Hintergrund trotzdem deckend ist, werden freigestellt
-  if (autoBg && opaqueBorder(c)) removed = removeFlatBackground(c);
+  // B: Hintergrund rund um das Logo entfernen (auch bei PNGs mit Alphakanal, deren Rand trotzdem deckend ist)
+  if (bgMode !== "org" && opaqueBorder(c)) removed = removeFlatBackground(c, { pockets: false });
+  // C: zusätzlich alle weißen Flächen im Logo transparent machen
+  if (bgMode === "white") { removeWhite(c); removed = "white"; }
   const opaque = !removed && opaqueBorder(c);
   const t = trim(c);
   return { canvas: t, removed, opaque, name: file.name };
@@ -70,7 +72,7 @@ function opaqueBorder(c) {
    2. vom Rand aus zusammenhängenden Hintergrund füllen (auch bei leichtem Verlauf)
    3. eingeschlossene Hintergrundinseln (Innenräume von A, O, R …) ebenfalls entfernen
    4. Kanten weich ausblenden und Farbsaum des alten Hintergrunds herausrechnen */
-export function removeFlatBackground(c) {
+export function removeFlatBackground(c, { pockets = true } = {}) {
   const ctx = c.getContext("2d"), W = c.width, H = c.height, N = W * H, im = ctx.getImageData(0, 0, W, H), d = im.data;
   // Randfarbe (Median je Kanal, nur deckende Pixel)
   const rs = [], gs = [], bs = [];
@@ -98,6 +100,7 @@ export function removeFlatBackground(c) {
   for (let y = 0; y < H; y++) { push(y * W, -1); push(y * W + W - 1, -1); }
   while (qh < qt) { const p = q[qh++], x = p % W; if (x > 0) push(p - 1, p); if (x < W - 1) push(p + 1, p); if (p >= W) push(p - W, p); if (p < N - W) push(p + W, p); }
   // eingeschlossene Inseln in Hintergrundfarbe
+  if (pockets) {
   const tIn = tol * 0.8, lab = new Int32Array(N); let cur = 0;
   for (let s0 = 0; s0 < N; s0++) {
     if (seen[s0] || lab[s0] || D[s0] >= tIn) continue;
@@ -106,6 +109,7 @@ export function removeFlatBackground(c) {
       const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p >= W ? p - W : -1, p < N - W ? p + W : -1];
       for (const r of nb) if (r >= 0 && !seen[r] && !lab[r] && D[r] < tIn) { lab[r] = cur; q[qt++] = r; } }
     if (qt >= 12) for (let i = 0; i < qt; i++) seen[q[i]] = 1;
+  }
   }
   // Alpha: Hintergrund 0, Kanten weich, Farbsaum entfernen
   const t0 = tol * 0.55, t1 = Math.max(tol * 2.4, t0 + 40);
@@ -125,6 +129,21 @@ export function removeFlatBackground(c) {
   }
   ctx.putImageData(im, 0, 0);
   return true;
+}
+
+/* Alle weißen und fast weißen Flächen transparent machen, weiche Übergänge, weißen Saum herausrechnen */
+export function removeWhite(c, t0 = 28, t1 = 95) {
+  const ctx = c.getContext("2d"), W = c.width, H = c.height, im = ctx.getImageData(0, 0, W, H), d = im.data;
+  for (let p = 0; p < W * H; p++) {
+    const i = p * 4; if (!d[i + 3]) continue;
+    const r = 255 - d[i], g = 255 - d[i + 1], b = 255 - d[i + 2], D = Math.sqrt(r * r + g * g + b * b);
+    if (D >= t1) continue;
+    const a = Math.max(0, (D - t0) / (t1 - t0));
+    if (a < 0.03) { d[i + 3] = 0; continue; }
+    for (let k = 0; k < 3; k++) d[i + k] = Math.max(0, Math.min(255, Math.round(255 + (d[i + k] - 255) / a)));
+    d[i + 3] = Math.round(d[i + 3] * a);
+  }
+  ctx.putImageData(im, 0, 0);
 }
 
 /* Auf den sichtbaren Inhalt zuschneiden */
